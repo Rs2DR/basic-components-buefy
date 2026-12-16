@@ -1,0 +1,21 @@
+{
+  "name": "rounds-table",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue2": "^2.3.4",
+    "vite": "^7.3.8"
+  },
+  "dependencies": {
+    "@mdi/font": "^7.4.47",
+    "buefy": "^0.9.29",
+    "bulma": "^0.9.4",
+    "vue": "^2.7.16"
+  }
+}
