@@ -28,7 +28,7 @@
         </div>
 
         <div class="box mt-5">
-          <ResultsTable :results="gameResults" />
+          <ResultsTable :results="gameResults" :team="currentTeam" />
         </div>
 
         <div class="box mt-5">
@@ -272,6 +272,101 @@ function buildResults(rounds, teamResults) {
   }))
 }
 
+const ROUND_RESULTS = buildResults(ROUNDS, TEAM_RESULTS)
+const TEAMS = TEAM_RESULTS.map(({ team }) => team)
+
+const GAME_HISTORY = [
+  {
+    id: 1,
+    number: 1,
+    team: '«Эврика»',
+    date: '13 декабря 2026',
+    standings: [
+      { team: '«Эврика»', points: 128 },
+      { team: '«Квант»', points: 123 },
+      { team: '«Логос»', points: 118 },
+      { team: '«Импульс»', points: 114 },
+      { team: '«Вектор»', points: 105 },
+    ],
+  },
+  {
+    id: 2,
+    number: 2,
+    team: '«Квант»',
+    date: '22 ноября 2026',
+    standings: [
+      { team: '«Квант»', points: 121 },
+      { team: '«Эврика»', points: 112 },
+      { team: '«Импульс»', points: 112 },
+      { team: '«Логос»', points: 108 },
+      { team: '«Вектор»', points: 101 },
+    ],
+  },
+  {
+    id: 3,
+    number: 3,
+    team: '«Логос»',
+    date: '25 октября 2026',
+    standings: [
+      { team: '«Логос»', points: 116 },
+      { team: '«Эврика»', points: 114 },
+      { team: '«Квант»', points: 111 },
+      { team: '«Вектор»', points: 111 },
+      { team: '«Импульс»', points: 98 },
+    ],
+  },
+  {
+    id: 4,
+    number: 4,
+    team: '«Импульс»',
+    date: '27 сентября 2026',
+    standings: [
+      { team: '«Импульс»', points: 110 },
+      { team: '«Логос»', points: 106 },
+      { team: '«Вектор»', points: 103 },
+      { team: '«Квант»', points: 99 },
+      { team: '«Эврика»', points: 95 },
+    ],
+  },
+]
+
+function buildScoreMatrix(rounds, totalPoints) {
+  const questionCount = rounds.reduce((count, round) => count + round.questions.length, 0)
+  const scores = []
+  let remaining = totalPoints
+
+  for (let index = 0; index < questionCount; index += 1) {
+    const questionsLeft = questionCount - index
+    const minScore = Math.max(0, remaining - (questionsLeft - 1) * 5)
+    const maxScore = Math.min(5, remaining)
+    const average = Math.round(remaining / questionsLeft)
+    const score = Math.min(maxScore, Math.max(minScore, average))
+
+    scores.push(score)
+    remaining -= score
+  }
+
+  let cursor = 0
+  return rounds.map((round) => round.questions.map(() => scores[cursor++]))
+}
+
+function buildGameRoundResults(rounds, standings) {
+  const teamResults = standings.map((entry) => ({
+    team: TEAMS.find((team) => team.name === entry.team) || { name: entry.team },
+    scores: buildScoreMatrix(rounds, entry.points),
+  }))
+
+  return buildResults(rounds, teamResults)
+}
+
+function buildGameResults(games, firstGameResults) {
+  return games.map((game, index) => ({
+    ...game,
+    rounds: ROUNDS,
+    roundResults: index === 0 ? firstGameResults : buildGameRoundResults(ROUNDS, game.standings),
+  }))
+}
+
 export default {
   name: 'App',
 
@@ -286,7 +381,7 @@ export default {
     return {
       currentTeam: { id: 1, name: '«Эврика»', captain: 'Анна Соколова' },
       rounds: ROUNDS,
-      roundResults: buildResults(ROUNDS, TEAM_RESULTS),
+      roundResults: ROUND_RESULTS,
 
       attendanceTeams: [
         {
@@ -321,60 +416,7 @@ export default {
         },
       ],
 
-      gameResults: [
-        {
-          id: 1,
-          number: 1,
-          team: '«Эврика»',
-          date: '13 декабря 2026',
-          standings: [
-            { team: '«Эврика»', points: 128 },
-            { team: '«Квант»', points: 123 },
-            { team: '«Логос»', points: 118 },
-            { team: '«Импульс»', points: 114 },
-            { team: '«Вектор»', points: 105 },
-          ],
-        },
-        {
-          id: 2,
-          number: 2,
-          team: '«Квант»',
-          date: '22 ноября 2026',
-          standings: [
-            { team: '«Квант»', points: 121 },
-            { team: '«Эврика»', points: 112 },
-            { team: '«Импульс»', points: 112 },
-            { team: '«Логос»', points: 108 },
-            { team: '«Вектор»', points: 101 },
-          ],
-        },
-        {
-          id: 3,
-          number: 3,
-          team: '«Логос»',
-          date: '25 октября 2026',
-          standings: [
-            { team: '«Логос»', points: 116 },
-            { team: '«Эврика»', points: 114 },
-            { team: '«Квант»', points: 111 },
-            { team: '«Вектор»', points: 111 },
-            { team: '«Импульс»', points: 98 },
-          ],
-        },
-        {
-          id: 4,
-          number: 4,
-          team: '«Импульс»',
-          date: '27 сентября 2026',
-          standings: [
-            { team: '«Импульс»', points: 110 },
-            { team: '«Логос»', points: 106 },
-            { team: '«Вектор»', points: 103 },
-            { team: '«Квант»', points: 99 },
-            { team: '«Эврика»', points: 95 },
-          ],
-        },
-      ],
+      gameResults: buildGameResults(GAME_HISTORY, ROUND_RESULTS),
     }
   },
 }

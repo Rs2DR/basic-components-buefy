@@ -4,16 +4,17 @@
     <p v-if="description" class="subtitle is-6 mb-3">{{ description }}</p>
 
     <b-table
+      class="results-table__main"
       :data="rankedResults"
       custom-row-key="id"
-      :row-class="rowClass"
+      detail-key="id"
+      detailed
       :mobile-cards="false"
       scrollable
       bordered
       striped
       hoverable
       narrowed
-      @click="toggleRow"
     >
       <b-table-column field="number" label="№" :width="64" centered>
         <template #default="{ row }">
@@ -36,48 +37,73 @@
       <b-table-column field="standings" label="Результаты">
         <template #default="{ row }">
           <b-table
-            :data="visibleStandings(row)"
+            :data="[row]"
             :mobile-cards="false"
             narrowed
             bordered
             striped
             hoverable
           >
-            <b-table-column field="place" label="Место" :width="76" centered>
-              <template #default="{ row: entry }">
-                <strong>{{ entry.place }}</strong>
-              </template>
-            </b-table-column>
-
-            <b-table-column field="team" label="Команда">
-              <template #default="{ row: entry }">
-                {{ entry.team }}
-                <b-tag v-if="entry.tied" type="is-light" size="is-small" class="ml-1">
-                  ничья
-                </b-tag>
-              </template>
-            </b-table-column>
-
-            <b-table-column field="points" label="Очки" :width="84" numeric>
-              <template #default="{ row: entry }">
-                {{ entry.points }}
+            <b-table-column
+              v-for="entry in topThree(row)"
+              :key="'place-' + entry.place + '-' + entry.team"
+              :custom-key="'place-' + entry.place + '-' + entry.team"
+              :label="entry.place + ' место'"
+              centered
+            >
+              <template #default>
+                <div class="has-text-weight-semibold">
+                  {{ entry.team }}
+                  <b-tag v-if="entry.tied" type="is-light" size="is-small" class="ml-1">
+                    ничья
+                  </b-tag>
+                </div>
+                <div class="is-size-7 has-text-grey">{{ entry.points }} очк.</div>
               </template>
             </b-table-column>
           </b-table>
-
-          <p
-            v-if="otherParticipants(row).length"
-            class="is-size-7 has-text-grey mt-1 mb-0"
-          >
-            <b-icon :icon="expanded[row.id] ? 'chevron-up' : 'chevron-down'" size="is-small" />
-            {{
-              expanded[row.id]
-                ? 'Свернуть список'
-                : 'Ещё участников: ' + otherParticipants(row).length
-            }}
-          </p>
         </template>
       </b-table-column>
+
+      <template #detail="{ row }">
+        <RoundsTable
+          v-if="row.rounds && row.roundResults"
+          :team="team || {}"
+          :rounds="row.rounds"
+          :results="row.roundResults"
+        />
+
+        <b-table
+          v-else
+          :data="row.standings"
+          :mobile-cards="false"
+          narrowed
+          bordered
+          striped
+          hoverable
+        >
+          <b-table-column field="place" label="Место" :width="90" centered>
+            <template #default="{ row: entry }">
+              <strong>{{ entry.place }}</strong>
+            </template>
+          </b-table-column>
+
+          <b-table-column field="team" label="Команда">
+            <template #default="{ row: entry }">
+              {{ entry.team }}
+              <b-tag v-if="entry.tied" type="is-light" size="is-small" class="ml-1">
+                ничья
+              </b-tag>
+            </template>
+          </b-table-column>
+
+          <b-table-column field="points" label="Очки" :width="110" numeric>
+            <template #default="{ row: entry }">
+              {{ entry.points }}
+            </template>
+          </b-table-column>
+        </b-table>
+      </template>
     </b-table>
   </div>
 </template>
@@ -94,19 +120,34 @@
  *   date: String,
  *   standings: [
  *     { team: String, points: Number }
- *   ]
+ *   ],
+ *   rounds: [...],          // необязательно: раунды турнира для details
+ *   roundResults: [...]     // необязательно: результаты по вопросам для details
  * }
+ *
+ * Если у турнира есть rounds и roundResults, в details выводится полная
+ * таблица раундов (RoundsTable). Иначе — итоговая таблица мест.
  *
  * Места вычисляются по очкам автоматически. При равенстве очков команды
  * делят место, а следующее место пропускается: 1, 2, 2, 4, 5.
  */
+import RoundsTable from './RoundsTable.vue'
+
 export default {
   name: 'ResultsTable',
+
+  components: {
+    RoundsTable,
+  },
 
   props: {
     results: {
       type: Array,
       required: true,
+    },
+    team: {
+      type: Object,
+      default: null,
     },
     title: {
       type: String,
@@ -115,14 +156,8 @@ export default {
     description: {
       type: String,
       default:
-        'Победитель, дата проведения и распределение мест. Сразу видны первые три места — нажмите на строку, чтобы увидеть всех участников.',
+        'Победитель, дата проведения и первые три места. Нажмите на стрелку в строке, чтобы открыть турнирную таблицу со всеми раундами.',
     },
-  },
-
-  data() {
-    return {
-      expanded: {},
-    }
   },
 
   computed: {
@@ -164,32 +199,18 @@ export default {
     topThree(row) {
       return row.standings.filter((entry) => entry.place <= 3)
     },
-
-    visibleStandings(row) {
-      return this.expanded[row.id] ? row.standings : this.topThree(row)
-    },
-
-    otherParticipants(row) {
-      return row.standings.filter((entry) => entry.place > 3)
-    },
-
-    rowClass(row) {
-      return {
-        'is-expandable': this.otherParticipants(row).length > 0,
-      }
-    },
-
-    toggleRow(row) {
-      if (!this.otherParticipants(row).length) return
-
-      this.$set(this.expanded, row.id, !this.expanded[row.id])
-    },
   },
 }
 </script>
 
 <style scoped>
-.results-table ::v-deep .table > tbody > tr.is-expandable {
+.results-table ::v-deep .results-table__main > .table-wrapper > table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 880px;
+}
+
+.results-table ::v-deep .table > tbody > tr > td.chevron-cell > a {
   cursor: pointer;
 }
 </style>
