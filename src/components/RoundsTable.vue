@@ -20,8 +20,8 @@
     </div>
 
     <b-table
-      :data="teams"
-      custom-row-key="id"
+      :data="results"
+      :row-class="rowClass"
       :mobile-cards="false"
       scrollable
       bordered
@@ -29,9 +29,12 @@
       hoverable
       narrowed
     >
-      <b-table-column field="name" label="Команда" sticky :width="160">
+      <b-table-column field="team.name" label="Команда" sticky :width="160">
         <template #default="{ row }">
-          <strong>{{ row.name }}</strong>
+          <strong>{{ row.team.name }}</strong>
+          <b-tag v-if="isCurrentTeam(row)" type="is-primary" size="is-small" class="ml-1">
+            Вы
+          </b-tag>
         </template>
       </b-table-column>
 
@@ -39,7 +42,7 @@
         <b-table-column
           :key="'round-total-' + rIndex"
           :custom-key="'round-total-' + rIndex"
-          :label="round + ' · Итог'"
+          :label="roundTitle(round, rIndex) + ' · Итог'"
           :width="152"
           centered
           header-class="has-background-light has-text-weight-bold"
@@ -52,7 +55,9 @@
               :icon-left="expanded[rIndex] ? 'chevron-left' : 'chevron-right'"
               :aria-expanded="expanded[rIndex] ? 'true' : 'false'"
               :aria-label="
-                (expanded[rIndex] ? 'Свернуть' : 'Развернуть') + ' вопросы раунда ' + round
+                (expanded[rIndex] ? 'Свернуть' : 'Развернуть') +
+                ' вопросы раунда ' +
+                roundTitle(round, rIndex)
               "
               @click="toggleRound(rIndex)"
             >
@@ -66,16 +71,16 @@
         </b-table-column>
 
         <b-table-column
-          v-for="qIndex in questionCount"
-          :key="'question-' + rIndex + '-' + qIndex"
-          :custom-key="'question-' + rIndex + '-' + qIndex"
-          :label="'В' + qIndex"
+          v-for="(question, qIndex) in round.questions"
+          :key="'question-' + rIndex + '-' + question.id"
+          :custom-key="'question-' + rIndex + '-' + question.id"
+          :label="'В' + (qIndex + 1)"
           :visible="expanded[rIndex]"
           :width="58"
           centered
         >
           <template #default="{ row }">
-            {{ row.scores[rIndex][qIndex - 1] }}
+            {{ answerPoints(row, question.id) }}
           </template>
         </b-table-column>
       </template>
@@ -96,75 +101,87 @@
 </template>
 
 <script>
+/**
+ * Таблица результатов по раундам.
+ *
+ * Ожидаемый формат пропов:
+ * team: { id, name, ... } — текущая команда (её строка подсвечивается).
+ * rounds: [
+ *   { id, name, questions: [{ id, text }] }
+ * ]
+ * results: [
+ *   {
+ *     team: { id, name, ... },
+ *     answers: [{ questionId, answer, points }]
+ *   }
+ * ]
+ */
 export default {
   name: 'RoundsTable',
 
+  props: {
+    team: {
+      type: Object,
+      required: true,
+    },
+    results: {
+      type: Array,
+      required: true,
+    },
+    rounds: {
+      type: Array,
+      required: true,
+    },
+  },
+
   data() {
     return {
-      rounds: ['Раунд 1', 'Раунд 2', 'Раунд 3'],
-      expanded: [false, false, false],
-      questionCount: 10,
-      teams: [
-        {
-          id: 1,
-          name: '«Эврика»',
-          scores: [
-            [5, 4, 5, 3, 4, 5, 2, 5, 4, 5],
-            [4, 5, 3, 5, 4, 4, 5, 3, 4, 5],
-            [5, 5, 4, 4, 5, 3, 5, 4, 5, 4],
-          ],
-        },
-        {
-          id: 2,
-          name: '«Квант»',
-          scores: [
-            [4, 5, 4, 4, 3, 5, 5, 2, 4, 3],
-            [5, 3, 4, 5, 5, 4, 3, 5, 4, 4],
-            [4, 4, 5, 3, 5, 4, 4, 5, 3, 5],
-          ],
-        },
-        {
-          id: 3,
-          name: '«Логос»',
-          scores: [
-            [3, 4, 4, 5, 2, 4, 5, 4, 3, 4],
-            [4, 4, 5, 2, 4, 3, 5, 4, 5, 3],
-            [3, 5, 4, 4, 4, 5, 3, 4, 4, 5],
-          ],
-        },
-        {
-          id: 4,
-          name: '«Импульс»',
-          scores: [
-            [5, 3, 4, 2, 5, 4, 4, 3, 5, 2],
-            [3, 4, 5, 4, 3, 5, 2, 4, 4, 4],
-            [4, 4, 3, 5, 4, 3, 4, 5, 4, 3],
-          ],
-        },
-        {
-          id: 5,
-          name: '«Вектор»',
-          scores: [
-            [2, 4, 3, 4, 4, 3, 5, 4, 2, 3],
-            [4, 3, 4, 3, 0, 4, 4, 2, 5, 4],
-            [3, 4, 4, 3, 4, 4, 5, 3, 4, 4],
-          ],
-        },
-      ],
+      expanded: this.rounds.map(() => false),
     }
   },
 
   computed: {
     allExpanded() {
-      return this.expanded.every(Boolean)
+      return (
+        this.rounds.length > 0 &&
+        this.rounds.every((round, index) => Boolean(this.expanded[index]))
+      )
     },
 
     allCollapsed() {
-      return this.expanded.every((isExpanded) => !isExpanded)
+      return this.rounds.every((round, index) => !this.expanded[index])
     },
   },
 
   methods: {
+    roundTitle(round, index) {
+      return round.name || round.title || `Раунд ${index + 1}`
+    },
+
+    isCurrentTeam(row) {
+      if (!row.team || !this.team) return false
+
+      if (row.team.id != null && this.team.id != null) {
+        return String(row.team.id) === String(this.team.id)
+      }
+
+      return row.team.name === this.team.name
+    },
+
+    rowClass(row) {
+      return {
+        'is-current-team': this.isCurrentTeam(row),
+      }
+    },
+
+    answerPoints(row, questionId) {
+      const answers = row.answers || []
+      const answer = answers.find(
+        (item) => String(item.questionId) === String(questionId)
+      )
+      return answer ? Number(answer.points) || 0 : 0
+    },
+
     toggleRound(index) {
       this.$set(this.expanded, index, !this.expanded[index])
     },
@@ -181,13 +198,19 @@ export default {
       })
     },
 
-    roundTotal(team, roundIndex) {
-      return team.scores[roundIndex].reduce((sum, score) => sum + score, 0)
+    roundTotal(row, roundIndex) {
+      const round = this.rounds[roundIndex]
+      if (!round) return 0
+
+      return round.questions.reduce(
+        (sum, question) => sum + this.answerPoints(row, question.id),
+        0
+      )
     },
 
-    overallTotal(team) {
-      return team.scores.reduce(
-        (total, roundScores) => total + roundScores.reduce((sum, score) => sum + score, 0),
+    overallTotal(row) {
+      return this.rounds.reduce(
+        (total, round, roundIndex) => total + this.roundTotal(row, roundIndex),
         0
       )
     },
@@ -200,7 +223,17 @@ export default {
   background-color: #ffffff;
 }
 
-.rounds-table ::v-deep .table.is-hoverable > tbody > tr:not(.is-selected):hover > td.is-sticky {
+.rounds-table ::v-deep .table > tbody > tr.is-current-team > td,
+.rounds-table ::v-deep .table > tbody > tr.is-current-team > td.is-sticky {
+  background-color: hsl(204, 86%, 96%);
+}
+
+.rounds-table
+  ::v-deep
+  .table.is-hoverable
+  > tbody
+  > tr:not(.is-selected):not(.is-current-team):hover
+  > td.is-sticky {
   background-color: hsl(0, 0%, 98%);
 }
 

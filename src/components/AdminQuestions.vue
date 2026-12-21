@@ -35,6 +35,29 @@
         </template>
       </b-table-column>
 
+      <b-table-column label="Для игроков" :width="176" centered>
+        <template #default="{ row }">
+          <b-button
+            v-if="activeQuestionId !== row.id"
+            type="is-primary"
+            size="is-small"
+            icon-left="play"
+            @click.native.stop="openQuestion(row)"
+          >
+            Открыть вопрос
+          </b-button>
+          <b-button
+            v-else
+            type="is-light"
+            size="is-small"
+            icon-left="stop"
+            @click.native.stop="closeQuestion"
+          >
+            Закрыть вопрос
+          </b-button>
+        </template>
+      </b-table-column>
+
       <template #detail="{ row }">
         <p class="mb-3">
           <strong>Правильный ответ:</strong>
@@ -46,47 +69,103 @@
         >
           <p class="has-text-weight-semibold mb-0">
             Оценка команд
-            <span class="has-text-grey has-text-weight-normal">— нажмите на число</span>
+            <span class="has-text-grey has-text-weight-normal">
+              — двигайте ползунок и нажимайте «Оценить»
+            </span>
           </p>
           <b-tag type="is-light" size="is-small">от 0 до {{ maxScore }} баллов</b-tag>
         </div>
 
-        <div class="admin-score-matrix-wrap">
-          <div class="admin-score-matrix" role="group" aria-label="Оценки команд за вопрос">
-            <div class="is-size-7 has-text-grey has-text-weight-semibold">Команда</div>
-            <div
-              v-for="score in scoreOptions"
-              :key="'score-head-' + score"
-              class="is-size-7 has-text-grey has-text-weight-semibold has-text-centered"
-              aria-hidden="true"
-            >
-              {{ score }}
+        <div class="admin-score-list">
+          <div v-for="(team, teamIndex) in teams" :key="team.id" class="admin-score-row">
+            <span class="admin-score-name is-size-7 has-text-weight-semibold">
+              {{ team.name }}
+            </span>
+
+            <div class="admin-score-slider">
+              <input
+                type="range"
+                class="admin-score-range"
+                min="0"
+                :max="maxScore"
+                step="1"
+                :value="row.drafts[teamIndex]"
+                :aria-label="'Оценка команды ' + team.name"
+                @input="setDraft(row, teamIndex, $event.target.value)"
+              />
             </div>
 
-            <template v-for="(team, teamIndex) in teams">
-              <div
-                :key="'score-team-' + team.id"
-                class="is-size-7 has-text-weight-semibold admin-team-name"
-              >
-                {{ team.name }}
-              </div>
-              <button
-                v-for="score in scoreOptions"
-                :key="'score-' + team.id + '-' + score"
-                type="button"
-                class="button is-small admin-score-button"
-                :class="row.scores[teamIndex] === score ? 'is-primary' : 'is-light'"
-                :aria-pressed="row.scores[teamIndex] === score ? 'true' : 'false'"
-                :aria-label="'Оценка команды ' + team.name + ': ' + score"
-                @click="setScore(row, teamIndex, score)"
-              >
-                {{ score }}
-              </button>
-            </template>
+            <b-tag type="is-light" class="admin-score-value">
+              {{ row.drafts[teamIndex] }}
+            </b-tag>
+
+            <b-button
+              size="is-small"
+              :type="isEvaluated(row, teamIndex) ? 'is-success' : 'is-primary'"
+              :disabled="isEvaluated(row, teamIndex)"
+              @click="rateTeam(row, teamIndex)"
+            >
+              {{ isEvaluated(row, teamIndex) ? 'Оценено' : 'Оценить' }}
+            </b-button>
           </div>
         </div>
       </template>
     </b-table>
+
+    <b-modal
+      :active="activeQuestion !== null"
+      has-modal-card
+      :width="640"
+      :can-cancel="['escape', 'outside']"
+      aria-label="Вопрос для игроков"
+      @close="closeQuestion"
+    >
+      <div v-if="activeQuestion" class="modal-card">
+        <header class="modal-card-head">
+          <p class="modal-card-title">Вопрос для игроков</p>
+          <button type="button" class="delete" aria-label="Закрыть" @click="closeQuestion" />
+        </header>
+
+        <section class="modal-card-body">
+          <div
+            class="is-flex is-flex-wrap-wrap is-align-items-center is-justify-content-space-between mb-3"
+          >
+            <div>
+              <b-tag type="is-primary" rounded class="mr-2">{{ activeQuestion.round }}</b-tag>
+              <span class="has-text-weight-semibold">Вопрос {{ activeQuestion.number }}</span>
+            </div>
+            <span
+              class="has-text-weight-bold"
+              :class="timeLeft <= 10 ? 'has-text-danger' : 'has-text-primary'"
+            >
+              Таймер: {{ formattedTime }}
+            </span>
+          </div>
+
+          <p class="title is-5 mb-4">{{ activeQuestion.text }}</p>
+
+          <progress
+            class="progress"
+            :class="timeLeft <= 10 ? 'is-danger' : 'is-primary'"
+            :value="timeLeft"
+            :max="answerTime"
+          >
+            {{ formattedTime }}
+          </progress>
+
+          <p v-if="timeLeft > 0" class="is-size-7 has-text-grey mb-0">
+            У игроков идёт отсчёт времени на ответ.
+          </p>
+          <p v-else class="is-size-7 has-text-danger has-text-weight-semibold mb-0">
+            Время вышло — ответ больше не принимается.
+          </p>
+        </section>
+
+        <footer class="modal-card-foot">
+          <b-button type="is-light" @click="closeQuestion">Закрыть вопрос</b-button>
+        </footer>
+      </div>
+    </b-modal>
   </div>
 </template>
 
@@ -106,13 +185,20 @@ export default {
     description: {
       type: String,
       default:
-        'Нажмите на строку вопроса, чтобы раскрыть детали. Оценка команде выставляется одним нажатием на число от 0 до 24.',
+        'Нажмите на строку вопроса, чтобы раскрыть детали и выставить оценки ползунками. Кнопка «Открыть вопрос» показывает вопрос игрокам.',
+    },
+    answerTime: {
+      type: Number,
+      default: 60,
     },
   },
 
   data() {
     return {
       maxScore: 24,
+      activeQuestionId: null,
+      timeLeft: 0,
+      timerId: null,
       questions: [
         {
           id: 1,
@@ -203,8 +289,14 @@ export default {
   },
 
   computed: {
-    scoreOptions() {
-      return Array.from({ length: this.maxScore + 1 }, (_, index) => index)
+    activeQuestion() {
+      return this.questions.find((question) => question.id === this.activeQuestionId) || null
+    },
+
+    formattedTime() {
+      const minutes = String(Math.floor(this.timeLeft / 60)).padStart(2, '0')
+      const seconds = String(this.timeLeft % 60).padStart(2, '0')
+      return `${minutes}:${seconds}`
     },
   },
 
@@ -215,7 +307,21 @@ export default {
         'scores',
         this.teams.map(() => 0)
       )
+      this.$set(
+        question,
+        'drafts',
+        this.teams.map(() => 0)
+      )
+      this.$set(
+        question,
+        'evaluated',
+        this.teams.map(() => false)
+      )
     })
+  },
+
+  beforeDestroy() {
+    this.stopTimer()
   },
 
   methods: {
@@ -225,8 +331,53 @@ export default {
       }
     },
 
-    setScore(question, teamIndex, score) {
-      this.$set(question.scores, teamIndex, score)
+    setDraft(question, teamIndex, value) {
+      this.$set(question.drafts, teamIndex, Number(value))
+    },
+
+    isEvaluated(question, teamIndex) {
+      return (
+        question.evaluated[teamIndex] &&
+        question.scores[teamIndex] === question.drafts[teamIndex]
+      )
+    },
+
+    rateTeam(question, teamIndex) {
+      this.$set(question.scores, teamIndex, question.drafts[teamIndex])
+      this.$set(question.evaluated, teamIndex, true)
+    },
+
+    openQuestion(row) {
+      this.stopTimer()
+      this.activeQuestionId = row.id
+      this.startTimer()
+    },
+
+    closeQuestion() {
+      this.stopTimer()
+      this.activeQuestionId = null
+      this.timeLeft = 0
+    },
+
+    startTimer() {
+      this.timeLeft = this.answerTime
+      this.timerId = setInterval(() => {
+        if (this.timeLeft > 0) {
+          this.timeLeft -= 1
+        }
+
+        if (this.timeLeft <= 0) {
+          this.timeLeft = 0
+          this.stopTimer()
+        }
+      }, 1000)
+    },
+
+    stopTimer() {
+      if (this.timerId) {
+        clearInterval(this.timerId)
+        this.timerId = null
+      }
     },
   },
 }
@@ -237,28 +388,39 @@ export default {
   cursor: pointer;
 }
 
-.admin-score-matrix-wrap {
-  overflow-x: auto;
-}
-
-.admin-score-matrix {
+.admin-score-list {
   display: grid;
-  grid-template-columns: 92px repeat(25, minmax(26px, 1fr));
-  gap: 4px;
-  align-items: center;
-  min-width: 842px;
+  gap: 0.5rem;
 }
 
-.admin-team-name {
+.admin-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.admin-score-name {
+  flex: 0 0 90px;
   overflow: hidden;
-  padding-right: 0.25rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.admin-score-button {
+.admin-score-slider {
+  flex: 1 1 160px;
+  min-width: 120px;
+}
+
+.admin-score-range {
   width: 100%;
-  padding-right: 0;
-  padding-left: 0;
+  margin: 0;
+  accent-color: #7957d5;
+  cursor: pointer;
+}
+
+.admin-score-value {
+  justify-content: center;
+  min-width: 2.25rem;
 }
 </style>
